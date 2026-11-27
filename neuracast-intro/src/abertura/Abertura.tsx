@@ -34,8 +34,12 @@ import {
 
 // ───────────────────────── Config ─────────────────────────
 
-/** Tempo of the soundtrack. Pulses (wave amplitude, squash, shape swaps) follow it. */
-export const MUSIC = { bpm: 120, offsetSec: 0 };
+/**
+ * Tempo of the soundtrack (public/neuracast-theme.mp3 — measured at ~139 BPM).
+ * offsetSec = first beat in video time. The track's drop lands at DROP (ring → brain).
+ */
+export const MUSIC = { bpm: 139, offsetSec: 0.055 };
+const DROP = 12.57;
 
 export const ABERTURA_FPS = 30;
 export const ABERTURA_SECONDS = 22;
@@ -119,7 +123,7 @@ const BRAIN_MORPH = (() => {
 
 export const Abertura: React.FC<AberturaProps> = ({ music, musicStartSec }) => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
   const t = frame / fps;
   useFontsReady();
 
@@ -129,9 +133,7 @@ export const Abertura: React.FC<AberturaProps> = ({ music, musicStartSec }) => {
         <Audio
           src={staticFile(music)}
           trimBefore={Math.round(musicStartSec * fps)}
-          volume={(f) =>
-            interpolate(f, [0, 0.4 * fps, durationInFrames - 1.6 * fps, durationInFrames - 1], [0, 1, 1, 0], clamp)
-          }
+          // fade-out, echo and reverb tail are baked into the audio file
         />
       ) : null}
 
@@ -156,6 +158,7 @@ export const Abertura: React.FC<AberturaProps> = ({ music, musicStartSec }) => {
         <Squiggles t={t} />
         <WaveToBubble t={t} />
         <LogoSpace t={t} />
+        <DropImpact t={t} />
       </svg>
 
       <Words t={t} />
@@ -404,12 +407,12 @@ const LogoSpace: React.FC<{ t: number }> = ({ t }) => {
 
 const SHAPES: Radial[] = [circleR, squareR, triangleR];
 const PALETTE = [C.purple, C.yellow, C.cream];
-const SHAPE_STEPS = [9.6, 10.1, 10.6, 11.1];
+const SHAPE_STEPS = [9.55, 9.98, 10.41, 10.85]; // on the beat
 
 const Shapes: React.FC<{ t: number }> = ({ t }) => {
   if (t > 12.2) return null;
   const merge = ramp(t, 11.25, 11.7, snap);
-  const outline = ramp(t, 10.55, 10.8);
+  const outline = ramp(t, 10.41, 10.65);
   return (
     <g>
       {[0, 1, 2].map((j) => {
@@ -491,12 +494,12 @@ const Question: React.FC<{ t: number }> = ({ t }) => {
 
 /** A neon ring that breaks into arcs, each arc morphing into one stroke of the brain. */
 const Brain: React.FC<{ t: number }> = ({ t }) => {
-  if (t < 12.6) return null;
-  const ring = ramp(t, 12.6, 13.1, outExpo);
+  if (t < DROP) return null;
+  const ring = ramp(t, DROP, DROP + 0.35, outExpo);
   const neon = ramp(t, 12.7, 13.1) * (1 - ramp(t, 14.6, 15.3));
   const lights = ramp(t, 16.6, 17.4);
   const strokes = BRAIN_MORPH.map(({ s, k, a0, a1, pts }) => {
-    const m = ramp(t, 13.1 + k * 0.07, 13.85 + k * 0.07, snap);
+    const m = ramp(t, 13.0 + k * 0.07, 13.75 + k * 0.07, snap);
     const arc = arcPts(BRAIN_C[0], BRAIN_C[1], 330 - pulse(t) * 12 * (1 - m), a0, lerp(a0, a1, ring));
     const p = lerpPts(arc, pts, m);
     const final = s.color === "purple" ? C.purple : C.yellow;
@@ -556,7 +559,7 @@ const Rays: React.FC<{ t: number }> = ({ t }) => {
   return (
     <g>
       {RAYS.map((s, k) => {
-        const p = ramp(t, 14.2 + k * 0.08, 14.7 + k * 0.08, outBack);
+        const p = ramp(t, 14.3 + k * 0.08, 14.8 + k * 0.08, outBack);
         const tw = t > 16.6 ? 1 + Math.sin((t - 16.6) * Math.PI + k * 1.3) * 0.12 : 1;
         const dx = (s.cx - BRAIN_C[0]) * (1 - p) * 0.4;
         const dy = (s.cy - BRAIN_C[1]) * (1 - p) * 0.4;
@@ -587,7 +590,7 @@ const Wordmark: React.FC<{ t: number }> = ({ t }) => {
   return (
     <g clipPath="url(#lettersClip)">
       {LETTERS.map((l, k) => {
-        const start = 14.8 + k * 0.13;
+        const start = 14.73 + k * 0.108;
         const p = ramp(t, start, start + 0.55, Easing.bezier(0.2, 1.25, 0.4, 1));
         const final = l.color === "cream" ? C.cream : C.yellow;
         const color = interpolateColors(t, [start + 0.3, start + 0.6], [C.purple, final]);
@@ -607,7 +610,7 @@ const Wordmark: React.FC<{ t: number }> = ({ t }) => {
 };
 
 const PodcastLabel: React.FC<{ t: number }> = ({ t }) => {
-  const p = ramp(t, 16.1, 16.8, outExpo);
+  const p = ramp(t, 16.03, 16.7, outExpo);
   if (p <= 0) return null;
   const y = LTY + 1085 * LS;
   return (
@@ -638,5 +641,33 @@ const PodcastLabel: React.FC<{ t: number }> = ({ t }) => {
       </div>
       <div style={{ height: 3, width: 160 * p, backgroundColor: C.purple, borderRadius: 2 }} />
     </div>
+  );
+};
+
+/** On the music drop: a white flash and two shockwave rings blow out from the brain. */
+const DropImpact: React.FC<{ t: number }> = ({ t }) => {
+  if (t < DROP - 0.05 || t > DROP + 1.2) return null;
+  const flash = interpolate(t, [DROP - 0.03, DROP + 0.03, DROP + 0.35], [0, 0.55, 0], clamp);
+  const bx = LTX + BRAIN_C[0] * LS;
+  const by = LTY + BRAIN_C[1] * LS;
+  return (
+    <g>
+      <rect width={W} height={H} fill={C.purpleLight} opacity={flash} />
+      {[0, 0.12].map((d, k) => {
+        const p = ramp(t, DROP + d, DROP + d + 0.9, outExpo);
+        return (
+          <circle
+            key={k}
+            cx={bx}
+            cy={by}
+            r={lerp(250, 1250, p)}
+            fill="none"
+            stroke={k ? C.yellow : C.purple}
+            strokeWidth={lerp(26, 2, p)}
+            opacity={(1 - p) * (p > 0 ? 1 : 0)}
+          />
+        );
+      })}
+    </g>
   );
 };

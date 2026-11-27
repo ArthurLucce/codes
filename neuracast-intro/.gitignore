@@ -5,3 +5,6 @@ dist
 
 # Ignore the output video from Git but not videos you import into src/.
 out
+
+# Trilha (faixa de terceiros) — gere com scripts/make-theme.sh
+public/neuracast-theme.mp3

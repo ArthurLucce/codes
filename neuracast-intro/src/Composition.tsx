@@ -6,7 +6,7 @@ import { Abertura, ABERTURA_FPS, ABERTURA_SECONDS, AberturaProps } from "./abert
 const FPS = 30;
 const DURATION = Math.round(13.6 * FPS);
 
-const aberturaDefaults: AberturaProps = { music: null, musicStartSec: 0 };
+const aberturaDefaults: AberturaProps = { music: "neuracast-theme.mp3", musicStartSec: 0 };
 
 export const MyComposition = () => {
   return (

@@ -16,10 +16,11 @@ npx remotion render NeuraCastIntro out/intro.mp4    # renderizar
 
 `src/abertura/Abertura.tsx`, 1920×1080, 22 s. Onda sonora → círculo → balão de fala → palavras (PENSE / PERGUNTE / CONVERSE, cada uma com cor e estilo próprios) → formas que se transformam (círculo/quadrado/triângulo) → "?" → anel que se parte e vira o cérebro → logo.
 
-Trilha: coloque o arquivo em `public/` e passe as props:
+Trilha: `public/neuracast-theme.mp3` (não versionada). Gere a partir da faixa completa com
+`scripts/make-theme.sh musica.mp3` — corta a partir de 15,9 s para a entrada forte da música cair no anel → cérebro (12,57 s), com fade out, eco no tempo (~139 BPM) e reverb no final.
 
 ```bash
-npx remotion render NeuraCastAbertura out/abertura.mp4 --props='{"music":"paris-in-lake.mp3","musicStartSec":0}'
+npx remotion render NeuraCastAbertura out/abertura.mp4
 ```
 
-O andamento (`MUSIC.bpm` / `MUSIC.offsetSec` no topo do arquivo) controla os pulsos sincronizados com a batida.
+O andamento (`MUSIC.bpm` / `MUSIC.offsetSec`) e o instante da entrada forte (`DROP`) ficam no topo de `src/abertura/Abertura.tsx`.
