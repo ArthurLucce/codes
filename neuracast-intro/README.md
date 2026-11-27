@@ -11,3 +11,15 @@ npm i
 npm run dev                                         # Remotion Studio
 npx remotion render NeuraCastIntro out/intro.mp4    # renderizar
 ```
+
+## Abertura do programa (`NeuraCastAbertura`)
+
+`src/abertura/Abertura.tsx`, 1920×1080, 22 s. Onda sonora → círculo → balão de fala → palavras (PENSE / PERGUNTE / CONVERSE, cada uma com cor e estilo próprios) → formas que se transformam (círculo/quadrado/triângulo) → "?" → anel que se parte e vira o cérebro → logo.
+
+Trilha: coloque o arquivo em `public/` e passe as props:
+
+```bash
+npx remotion render NeuraCastAbertura out/abertura.mp4 --props='{"music":"paris-in-lake.mp3","musicStartSec":0}'
+```
+
+O andamento (`MUSIC.bpm` / `MUSIC.offsetSec` no topo do arquivo) controla os pulsos sincronizados com a batida.
