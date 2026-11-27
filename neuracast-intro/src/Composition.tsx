@@ -1,9 +1,9 @@
 import { Composition } from "remotion";
 import { NeuraCastIntro } from "./NeuraCastIntro";
 
-// 3.4s intro + 8s of seamless float loop (2 loop periods of 4s).
+// 3.4s intro + 8s float loop + 2.2s outro that lands back on frame 0 → loopable video.
 const FPS = 30;
-const DURATION = Math.round(11.4 * FPS);
+const DURATION = Math.round(13.6 * FPS);
 
 export const MyComposition = () => {
   return (

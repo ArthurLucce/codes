@@ -27,6 +27,7 @@ const T = {
   lettersStart: 1.9,
   letterStagger: 0.14,
   introEnd: 3.4,
+  outroLength: 2.2,
 };
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -46,36 +47,37 @@ export const NeuraCastIntro: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
   const t = frame / fps;
+  // Outro time: < 0 before the outro, 0..outroLength during it. The outro mirrors the
+  // intro and lands exactly on frame 0's state (empty background), so the video loops.
+  const outroStart = durationInFrames / fps - T.outroLength;
+  const o = t - outroStart;
 
-  // Loop phase starts after the intro; progress 0..1 that eases in so there is no jump.
+  // Loop phase starts after the intro; eases in after the intro and back out before the outro.
   const loopT = Math.max(0, t - T.introEnd);
-  const loopBlend = interpolate(t, [T.introEnd - 0.4, T.introEnd + 0.8], [0, 1], {
-    ...clamp,
-    easing: inOut,
-  });
+  const loopBlend =
+    interpolate(t, [T.introEnd - 0.4, T.introEnd + 0.8], [0, 1], { ...clamp, easing: inOut }) *
+    interpolate(o, [-0.9, 0.1], [1, 0], { ...clamp, easing: inOut });
   const phase = (loopT / LoopPeriod) * Math.PI * 2;
 
   // Logo fits the shorter side.
   const logoPx = Math.min(width, height) * 1.0;
 
-  // Global outro fade so the clip can be cut anywhere / ends cleanly.
-  const outro = interpolate(frame, [durationInFrames - 0.6 * fps, durationInFrames], [1, 0], clamp);
-
-  // Intro camera: slight zoom-in settle.
-  const introScale = interpolate(t, [0, T.introEnd], [1.12, 1], { ...clamp, easing: outExpo });
+  // Camera: zoom-in settle on the intro, mirrored zoom-out on the outro (back to frame 0).
+  const introScale =
+    interpolate(t, [0, T.introEnd], [1.12, 1], { ...clamp, easing: outExpo }) *
+    interpolate(o, [0, T.outroLength], [1, 1.12], { ...clamp, easing: Easing.bezier(0.7, 0, 0.84, 0) });
 
   const floatY = Math.sin(phase) * 14 * loopBlend;
   const floatRot = Math.sin(phase + Math.PI / 3) * 1.4 * loopBlend;
 
   return (
     <AbsoluteFill style={{ backgroundColor: COLORS.bg, overflow: "hidden" }}>
-      <Background t={t} phase={phase} loopBlend={loopBlend} />
+      <Background t={t} o={o} phase={phase} />
 
       <AbsoluteFill
         style={{
           justifyContent: "center",
           alignItems: "center",
-          opacity: outro,
         }}
       >
         <div
@@ -108,9 +110,17 @@ export const NeuraCastIntro: React.FC = () => {
                 translate: `0px ${Math.sin(phase - Math.PI / 2) * 10 * loopBlend}px`,
               }}
             >
-              <IconGlow t={t} loopBlend={loopBlend} />
+              <IconGlow t={t} o={o} loopBlend={loopBlend} />
               {PURPLE.map((s, k) => (
-                <DrawStroke key={s.i} s={s} start={T.strokesStart + k * T.strokeStagger} t={t} />
+                <DrawStroke
+                  key={s.i}
+                  s={s}
+                  start={T.strokesStart + k * T.strokeStagger}
+                  t={t}
+                  // brain erases last, in the same order it was drawn
+                  exitStart={0.55 + k * 0.09}
+                  o={o}
+                />
               ))}
               {YELLOW.filter((s) => !isRay(s)).map((s, k) => (
                 <DrawStroke
@@ -119,14 +129,19 @@ export const NeuraCastIntro: React.FC = () => {
                   start={T.accentsStart + k * 0.18}
                   t={t}
                   duration={0.8}
+                  exitStart={0.25 + k * 0.1}
+                  exitDuration={0.6}
+                  o={o}
                 />
               ))}
-              <Rays t={t} phase={phase} loopBlend={loopBlend} />
+              <Rays t={t} o={o} phase={phase} loopBlend={loopBlend} />
               {DOTS.map((d, k) => {
-                const p = interpolate(t, [T.accentsStart + 0.7, T.accentsStart + 1.1], [0, 1], {
-                  ...clamp,
-                  easing: Easing.bezier(0.34, 1.56, 0.64, 1),
-                });
+                const p =
+                  interpolate(t, [T.accentsStart + 0.7, T.accentsStart + 1.1], [0, 1], {
+                    ...clamp,
+                    easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+                  }) *
+                  interpolate(o, [0.1, 0.4], [1, 0], { ...clamp, easing: Easing.bezier(0.36, 0, 0.66, -0.56) });
                 const bob = Math.sin(phase * 2 + k) * 6 * loopBlend;
                 return (
                   <circle
@@ -141,7 +156,7 @@ export const NeuraCastIntro: React.FC = () => {
               <TravellingLights loopT={loopT} loopBlend={loopBlend} />
             </g>
 
-            <Wordmark t={t} phase={phase} loopBlend={loopBlend} />
+            <Wordmark t={t} o={o} phase={phase} loopBlend={loopBlend} />
           </svg>
         </div>
       </AbsoluteFill>
@@ -149,18 +164,29 @@ export const NeuraCastIntro: React.FC = () => {
   );
 };
 
-/** Draws a stroke along its own path (contour reveal) with a glowing pen tip. */
+/**
+ * Draws a stroke along its own path (contour reveal) with a glowing pen tip.
+ * On the outro the tail chases the head: the line erases itself along the same path.
+ */
 const DrawStroke: React.FC<{
   s: (typeof ICON)[number];
   start: number;
   t: number;
   duration?: number;
-}> = ({ s, start, t, duration = T.strokeDraw }) => {
+  o: number;
+  exitStart: number;
+  exitDuration?: number;
+}> = ({ s, start, t, duration = T.strokeDraw, o, exitStart, exitDuration = 0.9 }) => {
   const p = interpolate(t, [start, start + duration], [0, 1], { ...clamp, easing: inOut });
-  if (p <= 0) return null;
+  const e = interpolate(o, [exitStart, exitStart + exitDuration], [0, 1], { ...clamp, easing: inOut });
+  if (p <= 0 || e >= 1) return null;
   const color = s.color === "purple" ? COLORS.purple : COLORS.yellow;
   const tip = s.color === "purple" ? COLORS.purpleLight : COLORS.yellowLight;
-  const tipOpacity = interpolate(p, [0, 0.05, 0.9, 1], [0, 1, 1, 0]);
+  const drawing = e <= 0;
+  const tipPos = drawing ? p : e;
+  const tipOpacity = drawing
+    ? interpolate(p, [0, 0.05, 0.9, 1], [0, 1, 1, 0])
+    : interpolate(e, [0, 0.1, 0.95, 1], [0, 1, 1, 0]);
   return (
     <g>
       <path
@@ -171,8 +197,8 @@ const DrawStroke: React.FC<{
         strokeLinecap="round"
         strokeLinejoin="round"
         pathLength={1}
-        strokeDasharray="1 1"
-        strokeDashoffset={1 - p}
+        strokeDasharray={`${Math.max(0, p - e)} 2`}
+        strokeDashoffset={-e}
       />
       {/* pen tip: a short bright dash riding at the head of the line */}
       <path
@@ -183,7 +209,7 @@ const DrawStroke: React.FC<{
         strokeLinecap="round"
         pathLength={1}
         strokeDasharray={`0.0001 2`}
-        strokeDashoffset={-p}
+        strokeDashoffset={-tipPos}
         opacity={tipOpacity}
         filter="url(#glow)"
       />
@@ -229,8 +255,9 @@ const TravellingLights: React.FC<{ loopT: number; loopBlend: number }> = ({
 };
 
 /** Spark rays: pop out from the brain, then twinkle in the loop. */
-const Rays: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
+const Rays: React.FC<{ t: number; o: number; phase: number; loopBlend: number }> = ({
   t,
+  o,
   phase,
   loopBlend,
 }) => {
@@ -240,10 +267,17 @@ const Rays: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
     <g>
       {rays.map((s, k) => {
         const start = T.accentsStart + 0.4 + k * 0.08;
-        const p = interpolate(t, [start, start + 0.5], [0, 1], {
-          ...clamp,
-          easing: Easing.bezier(0.34, 1.56, 0.64, 1),
-        });
+        const exit = 0.05 + (rays.length - 1 - k) * 0.06;
+        const p =
+          interpolate(t, [start, start + 0.5], [0, 1], {
+            ...clamp,
+            easing: Easing.bezier(0.34, 1.56, 0.64, 1),
+          }) *
+          // mirror of the pop: anticipate slightly, then get sucked back into the brain
+          interpolate(o, [exit, exit + 0.45], [1, 0], {
+            ...clamp,
+            easing: Easing.bezier(0.36, 0, 0.66, -0.56),
+          });
         const dx = (s.cx - center.x) * (1 - p) * 0.35;
         const dy = (s.cy - center.y) * (1 - p) * 0.35;
         const twinkle = 1 + Math.sin(phase * 2 + k * 1.3) * 0.12 * loopBlend;
@@ -259,7 +293,7 @@ const Rays: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
               scale: String(p * twinkle),
               translate: `${-dx + ox}px ${-dy + oy}px`,
             }}
-            opacity={p > 0 ? 1 : 0}
+            opacity={p > 0.001 ? 1 : 0}
           >
             <path
               d={s.d}
@@ -276,8 +310,9 @@ const Rays: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
 };
 
 /** Wordmark: each letter group traces its outline, then fills in with a small bounce. */
-const Wordmark: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
+const Wordmark: React.FC<{ t: number; o: number; phase: number; loopBlend: number }> = ({
   t,
+  o,
   phase,
   loopBlend,
 }) => {
@@ -285,15 +320,25 @@ const Wordmark: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
     <g>
       {LETTERS.map((l, k) => {
         const start = T.lettersStart + k * T.letterStagger;
+        // Outro mirrors the intro: fill drains, the outline unwinds and the letter sinks.
+        const exit = k * 0.1;
         const outline = interpolate(t, [start, start + 0.7], [0, 1], { ...clamp, easing: inOut });
-        const fill = interpolate(t, [start + 0.45, start + 0.85], [0, 1], { ...clamp, easing: outExpo });
-        const rise = interpolate(t, [start, start + 0.9], [40, 0], {
-          ...clamp,
-          easing: Easing.bezier(0.34, 1.4, 0.64, 1),
-        });
+        const erase = interpolate(o, [exit + 0.25, exit + 0.85], [0, 1], { ...clamp, easing: inOut });
+        const fill =
+          interpolate(t, [start + 0.45, start + 0.85], [0, 1], { ...clamp, easing: outExpo }) *
+          interpolate(o, [exit, exit + 0.35], [1, 0], { ...clamp, easing: inOut });
+        const rise =
+          interpolate(t, [start, start + 0.9], [40, 0], {
+            ...clamp,
+            easing: Easing.bezier(0.34, 1.4, 0.64, 1),
+          }) +
+          interpolate(o, [exit, exit + 0.85], [0, 40], {
+            ...clamp,
+            easing: Easing.bezier(0.36, 0, 0.66, -0.4),
+          });
         const color = l.color === "cream" ? COLORS.cream : COLORS.yellow;
         const wave = Math.sin(phase * 1 - k * 0.6) * 4 * loopBlend;
-        if (outline <= 0) return null;
+        if (outline <= 0 || erase >= 1) return null;
         return (
           <g key={k} style={{ translate: `0px ${rise + wave}px` }}>
             <path d={l.d} fill={color} fillRule="evenodd" opacity={fill} />
@@ -304,8 +349,8 @@ const Wordmark: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
               strokeWidth={5}
               strokeLinejoin="round"
               pathLength={1}
-              strokeDasharray="1 1"
-              strokeDashoffset={1 - outline}
+              strokeDasharray={`${Math.max(0, outline - erase)} 2`}
+              strokeDashoffset={-erase}
               opacity={1 - fill * 0.85}
             />
           </g>
@@ -316,8 +361,10 @@ const Wordmark: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
 };
 
 /** Soft purple halo behind the brain that breathes in the loop. */
-const IconGlow: React.FC<{ t: number; loopBlend: number }> = ({ t, loopBlend }) => {
-  const appear = interpolate(t, [1.2, 3], [0, 0.22], { ...clamp, easing: outExpo });
+const IconGlow: React.FC<{ t: number; o: number; loopBlend: number }> = ({ t, o, loopBlend }) => {
+  const appear =
+    interpolate(t, [1.2, 3], [0, 0.22], { ...clamp, easing: outExpo }) *
+    interpolate(o, [0.3, 1.3], [1, 0], { ...clamp, easing: inOut });
   const breathe = 1 + Math.sin(t * Math.PI * 0.5) * 0.06 * loopBlend;
   return (
     <circle
@@ -333,9 +380,12 @@ const IconGlow: React.FC<{ t: number; loopBlend: number }> = ({ t, loopBlend }) 
 };
 
 /** Background: radial vignette + slowly orbiting contour rings. */
-const Background: React.FC<{ t: number; phase: number; loopBlend: number }> = ({ t, phase }) => {
+const Background: React.FC<{ t: number; o: number; phase: number }> = ({ t, o, phase }) => {
   const { width, height } = useVideoConfig();
-  const appear = interpolate(t, [0, 1], [0, 1], clamp);
+  // Ends fully transparent → identical to frame 0, so the last frame wraps onto the first.
+  const appear =
+    interpolate(t, [0, 1], [0, 1], clamp) *
+    interpolate(o, [T.outroLength - 1, T.outroLength], [1, 0], { ...clamp, easing: inOut });
   const rings = [0, 1, 2, 3];
   const base = Math.min(width, height);
   return (
@@ -347,10 +397,12 @@ const Background: React.FC<{ t: number; phase: number; loopBlend: number }> = ({
       />
       <svg width={width} height={height} style={{ position: "absolute" }}>
         {rings.map((k) => {
-          const grow = interpolate(t, [0.1 + k * 0.15, 1.6 + k * 0.15], [0, 1], {
-            ...clamp,
-            easing: outExpo,
-          });
+          const grow =
+            interpolate(t, [0.1 + k * 0.15, 1.6 + k * 0.15], [0, 1], { ...clamp, easing: outExpo }) *
+            interpolate(o, [0.6 + (3 - k) * 0.12, T.outroLength - 0.05], [1, 0], {
+              ...clamp,
+              easing: inOut,
+            });
           const r = base * (0.36 + k * 0.1) * (1 + Math.sin(phase + k) * 0.01);
           return (
             <circle
